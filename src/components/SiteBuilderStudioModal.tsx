@@ -111,9 +111,13 @@ export const SiteBuilderStudioModal: React.FC<SiteBuilderStudioModalProps> = ({
         body: JSON.stringify({ lead: targetLead }),
       });
 
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data?.error || 'Não foi possível gerar o site com IA.');
+      const isJson = response.headers.get('content-type')?.includes('application/json');
+      const data = isJson ? await response.json() : null;
+      if (!response.ok || !data?.generated) {
+        throw new Error(
+          data?.error ||
+            'A rota /api/generate-site não respondeu corretamente. Verifique se GEMINI_API_KEY está configurada nas Environment Variables da Vercel.'
+        );
       }
 
       const gen = data.generated;
@@ -248,8 +252,14 @@ export const SiteBuilderStudioModal: React.FC<SiteBuilderStudioModalProps> = ({
           previewUrl: publicUrl || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Erro ao gerar mensagem.');
+      const isJson = res.headers.get('content-type')?.includes('application/json');
+      const data = isJson ? await res.json() : null;
+      if (!res.ok || !data) {
+        throw new Error(
+          data?.error ||
+            'Não foi possível gerar a abordagem. Verifique se GEMINI_API_KEY está configurada na Vercel.'
+        );
+      }
       setPitchText(data.pitch || '');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao gerar pitch.');

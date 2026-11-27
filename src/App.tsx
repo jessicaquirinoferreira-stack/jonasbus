@@ -75,6 +75,7 @@ import { PlacesSearchBridge, type ClientPlacesSearchFn } from './components/Plac
 import { LeadDetailDrawer } from './components/LeadDetailDrawer';
 import { SiteBuilderStudioModal } from './components/SiteBuilderStudioModal';
 import { GeneratedSitePreview } from './components/GeneratedSitePreview';
+import { searchOpenStreetMapDirect } from './lib/osmClient';
 
 type ActiveSection = 'prospection' | 'crm' | 'sites' | 'campaigns';
 type WorkspaceViewMode = 'split' | 'table' | 'map';
@@ -174,6 +175,9 @@ function MainWorkspace() {
   const [mapsApiKey, setMapsApiKey] = useState<string>(
     import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
   );
+  const [mapsConfigStatus, setMapsConfigStatus] = useState<'loading' | 'ready' | 'unconfigured'>(
+    import.meta.env.VITE_GOOGLE_MAPS_API_KEY ? 'ready' : 'loading'
+  );
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const clientPlacesSearchRef = useRef<ClientPlacesSearchFn | null>(null);
 
@@ -245,14 +249,26 @@ function MainWorkspace() {
 
   // Fetch provisioned Maps API key from backend if not injected via VITE_
   useEffect(() => {
-    if (mapsApiKey) return;
+    if (mapsApiKey) {
+      setMapsConfigStatus('ready');
+      return;
+    }
     fetch('/api/config/maps')
-      .then((r) => r.json())
+      .then(async (r) => {
+        const isJson = r.headers.get('content-type')?.includes('application/json');
+        if (!r.ok || !isJson) return null;
+        return r.json();
+      })
       .then((d) => {
-        if (d?.apiKey) setMapsApiKey(d.apiKey);
+        if (d?.apiKey) {
+          setMapsApiKey(d.apiKey);
+          setMapsConfigStatus('ready');
+        } else {
+          setMapsConfigStatus('unconfigured');
+        }
       })
       .catch(() => {
-        // Silent; fallback handled in UI
+        setMapsConfigStatus('unconfigured');
       });
   }, [mapsApiKey]);
 
@@ -504,13 +520,14 @@ function MainWorkspace() {
         }),
       });
 
-      const payload = await res.json();
+      const isJson = res.headers.get('content-type')?.includes('application/json');
+      const payload = isJson ? await res.json() : null;
       if (res.status === 429 || payload?.quotaExceeded) {
         window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
         return { places: [], nextPageToken: null, quotaExceeded: true };
       }
-      if (!res.ok || !Array.isArray(payload.places)) {
-        throw new Error(payload?.error || 'Erro ao consultar Google Places API.');
+      if (!res.ok || !payload || !Array.isArray(payload.places)) {
+        throw new Error(payload?.error || 'Google Places indisponível neste ambiente.');
       }
 
       return {
@@ -738,6 +755,7 @@ function MainWorkspace() {
             );
             setExtractProgress(mode === 'openstreetmap' ? 48 : 82);
 
+            let osmLoaded = false;
             try {
               const osmRes = await fetch('/api/osm/search', {
                 method: 'POST',
@@ -748,21 +766,33 @@ function MainWorkspace() {
                   limit: osmLimit,
                 }),
               });
-              const osmPayload = await osmRes.json();
-              if (!osmRes.ok) {
-                if (mode === 'openstreetmap') {
-                  throw new Error(osmPayload?.error || 'Falha ao consultar OpenStreetMap.');
-                }
-              } else if (Array.isArray(osmPayload.places)) {
+              const isJson = osmRes.headers.get('content-type')?.includes('application/json');
+              const osmPayload = isJson ? await osmRes.json() : null;
+              if (osmRes.ok && osmPayload && Array.isArray(osmPayload.places)) {
                 const osmLeads = osmPayload.places.map((p: Record<string, unknown>) =>
                   mapServerPlaceToLead(p, qVal, cVal)
                 );
                 workingLeads = mergeUniqueLeads(workingLeads, osmLeads);
                 setExtractedLeads(workingLeads);
+                osmLoaded = true;
               }
-            } catch (osmErr) {
-              if (mode === 'openstreetmap') {
-                throw osmErr;
+            } catch {
+              // Fall through to direct browser OpenStreetMap Overpass query
+            }
+
+            // Direct browser-side OpenStreetMap fallback (works on Vercel/static hosts even with zero server config)
+            if (!osmLoaded && !stopRequestedRef.current) {
+              try {
+                setExtractStatusText(
+                  `Conectando diretamente à base OpenStreetMap para ${cVal}...`
+                );
+                const directLeads = await searchOpenStreetMapDirect(qVal, cVal, osmLimit);
+                workingLeads = mergeUniqueLeads(workingLeads, directLeads);
+                setExtractedLeads(workingLeads);
+              } catch (directErr) {
+                if (mode === 'openstreetmap') {
+                  throw directErr;
+                }
               }
             }
           }
@@ -1750,16 +1780,21 @@ function MainWorkspace() {
                       onOpenDetail={setDrawerLead}
                       osmCountInTable={visibleOsmCount}
                     />
-                  ) : (
+                  ) : mapsConfigStatus === 'loading' ? (
                     <div className="w-full h-full rounded-xl border border-slate-200 bg-white flex flex-col items-center justify-center p-8 text-center">
-                      <MapPin className="w-8 h-8 text-slate-400 mb-3" />
+                      <Loader2 className="w-7 h-7 text-slate-400 animate-spin mb-3" />
                       <p className="text-sm font-semibold text-slate-800 mb-1">
-                        Inicializando Google Maps Platform...
+                        Inicializando mapa interativo...
                       </p>
                       <p className="text-xs text-slate-500 max-w-xs">
-                        Aguardando a chave provisionada do ambiente para renderizar o mapa interativo.
+                        Verificando configuração do ambiente de hospedagem.
                       </p>
                     </div>
+                  ) : (
+                    <OpenStreetMapEmbedFallback
+                      selectedLead={selectedMapLead}
+                      leads={visibleExtractedLeads}
+                    />
                   )}
                 </div>
               )}
@@ -2270,6 +2305,63 @@ function MainWorkspace() {
   }
 
   return workspaceBody;
+}
+
+function OpenStreetMapEmbedFallback({
+  selectedLead,
+  leads,
+}: {
+  selectedLead: BusinessLead | null;
+  leads: BusinessLead[];
+}) {
+  const focus =
+    (selectedLead && (selectedLead.lat !== 0 || selectedLead.lng !== 0) ? selectedLead : null) ||
+    leads.find((l) => Number.isFinite(l.lat) && Number.isFinite(l.lng) && (l.lat !== 0 || l.lng !== 0)) ||
+    null;
+
+  const lat = focus?.lat ?? -23.55052;
+  const lng = focus?.lng ?? -46.633308;
+  const delta = focus ? 0.012 : 0.08;
+  const bbox = `${(lng - delta).toFixed(5)},${(lat - delta).toFixed(5)},${(lng + delta).toFixed(
+    5
+  )},${(lat + delta).toFixed(5)}`;
+  const markerParam = focus ? `&marker=${lat.toFixed(6)},${lng.toFixed(6)}` : '';
+  const embedSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(
+    bbox
+  )}&layer=mapnik${markerParam}`;
+
+  return (
+    <div className="relative w-full h-full min-h-[420px] rounded-xl overflow-hidden border border-slate-200 bg-white flex flex-col">
+      <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-slate-700 truncate">
+          {focus ? `Localização: ${focus.name}` : 'Mapa Interativo OpenStreetMap'}
+        </span>
+        {focus?.googleMapsUrl && (
+          <a
+            href={focus.googleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[#1D4ED8] font-medium hover:underline whitespace-nowrap shrink-0"
+          >
+            Abrir ficha
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        )}
+      </div>
+      <iframe
+        title="Mapa OpenStreetMap"
+        src={embedSrc}
+        className="w-full flex-1 border-0"
+        loading="lazy"
+      />
+      <div className="px-3.5 py-2 border-t border-slate-200 bg-white text-[11px] text-slate-500 flex items-center justify-between gap-2">
+        <span>Modo OpenStreetMap ativo automaticamente (sem chave necessária).</span>
+        <span className="hidden sm:inline text-slate-400">
+          Opcional: adicione GOOGLE_MAPS_API_KEY na Vercel
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function AuthGateCard({
