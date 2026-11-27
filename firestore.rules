@@ -1,0 +1,202 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerUid) {
+      return isSignedIn() && request.auth.uid == ownerUid;
+    }
+
+    // SearchCampaign validator
+    function isValidSearch(data) {
+      return data.keys().hasAll([
+          'userId', 'query', 'city', 'niche', 'status',
+          'resultsCount', 'noWebsiteCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'query', 'city', 'niche', 'status',
+          'resultsCount', 'noWebsiteCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.query is string && data.query.size() >= 1 && data.query.size() <= 160
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 120
+        && data.niche is string && data.niche.size() <= 80
+        && data.status in ['running', 'paused', 'completed']
+        && data.resultsCount is number && data.resultsCount >= 0 && data.resultsCount <= 10000
+        && data.noWebsiteCount is number && data.noWebsiteCount >= 0 && data.noWebsiteCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Lead validator
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'userId', 'placeId', 'name', 'category', 'address',
+          'hasWebsite', 'outreachStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'campaignId', 'placeId', 'name', 'category', 'address',
+          'city', 'phone', 'websiteUrl', 'hasWebsite', 'rating', 'reviewCount',
+          'businessStatus', 'googleMapsUrl', 'lat', 'lng', 'openingHours',
+          'outreachStatus', 'notes', 'generatedSiteId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && (!('campaignId' in data) || (data.campaignId is string && data.campaignId.size() <= 128))
+        && data.placeId is string && data.placeId.size() >= 1 && data.placeId.size() <= 200
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.category is string && data.category.size() <= 120
+        && data.address is string && data.address.size() <= 320
+        && (!('city' in data) || (data.city is string && data.city.size() <= 120))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 60))
+        && (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 500))
+        && data.hasWebsite is bool
+        && (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5))
+        && (!('reviewCount' in data) || (data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 1000000))
+        && (!('businessStatus' in data) || (data.businessStatus is string && data.businessStatus.size() <= 60))
+        && (!('googleMapsUrl' in data) || (data.googleMapsUrl is string && data.googleMapsUrl.size() <= 600))
+        && (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180))
+        && (!('openingHours' in data) || (
+          data.openingHours is list
+          && data.openingHours.size() <= 14
+          && (data.openingHours.size() == 0 || (data.openingHours[0] is string && data.openingHours[0].size() <= 120))
+        ))
+        && data.outreachStatus in ['new', 'contacted', 'proposal_sent', 'site_built', 'closed']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('generatedSiteId' in data) || (data.generatedSiteId is string && data.generatedSiteId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // GeneratedSite validator
+    function isValidSite(data) {
+      return data.keys().hasAll([
+          'userId', 'businessName', 'niche', 'themePreset',
+          'published', 'content', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'leadId', 'placeId', 'businessName', 'niche',
+          'themePreset', 'published', 'content', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && (!('leadId' in data) || (data.leadId is string && data.leadId.size() <= 128))
+        && (!('placeId' in data) || (data.placeId is string && data.placeId.size() <= 200))
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 180
+        && data.niche is string && data.niche.size() >= 1 && data.niche.size() <= 80
+        && data.themePreset in ['atelier', 'obsidian', 'clinical', 'industrial']
+        && data.published is bool
+        && data.content is map
+        && data.content.keys().hasAll(['tagline', 'heroHeadline', 'heroSubheadline', 'aboutTitle', 'aboutBody', 'services', 'highlights', 'faq', 'ctaLabel'])
+        && data.content.tagline is string && data.content.tagline.size() <= 160
+        && data.content.heroHeadline is string && data.content.heroHeadline.size() <= 240
+        && data.content.heroSubheadline is string && data.content.heroSubheadline.size() <= 600
+        && data.content.aboutTitle is string && data.content.aboutTitle.size() <= 200
+        && data.content.aboutBody is string && data.content.aboutBody.size() <= 2500
+        && data.content.services is list && data.content.services.size() <= 12
+        && (data.content.services.size() == 0 || data.content.services[0] is map)
+        && data.content.highlights is list && data.content.highlights.size() <= 8
+        && (data.content.highlights.size() == 0 || data.content.highlights[0] is map)
+        && data.content.faq is list && data.content.faq.size() <= 10
+        && (data.content.faq.size() == 0 || data.content.faq[0] is map)
+        && data.content.ctaLabel is string && data.content.ctaLabel.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /searches/{searchId} {
+      allow get: if isSignedIn() && isValidId(searchId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(searchId)
+        && isValidSearch(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(searchId)
+        && isValidSearch(incoming())
+        && isOwner(existing().userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resultsCount', 'noWebsiteCount', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(searchId) && isOwner(existing().userId);
+    }
+
+    match /leads/{leadId} {
+      allow get: if isSignedIn() && isValidId(leadId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(leadId)
+        && isValidLead(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(leadId)
+        && isValidLead(incoming())
+        && isOwner(existing().userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['outreachStatus', 'notes', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['outreachStatus', 'generatedSiteId', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'websiteUrl', 'hasWebsite', 'notes', 'outreachStatus', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(leadId) && isOwner(existing().userId);
+    }
+
+    match /sites/{siteId} {
+      allow get: if isValidId(siteId) && (
+        existing().published == true
+        || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(siteId)
+        && isValidSite(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(siteId)
+        && isValidSite(incoming())
+        && isOwner(existing().userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['themePreset', 'content', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['published', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['themePreset', 'published', 'content', 'businessName', 'niche', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(siteId) && isOwner(existing().userId);
+    }
+  }
+}

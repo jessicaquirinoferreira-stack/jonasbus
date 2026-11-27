@@ -1,0 +1,234 @@
+{
+  "entities": {
+    "SearchCampaign": {
+      "title": "SearchCampaign",
+      "description": "A saved Google Maps lead extraction campaign with resumable checkpoint metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "niche": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["running", "paused", "completed"]
+        },
+        "resultsCount": {
+          "type": "number"
+        },
+        "noWebsiteCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "query",
+        "city",
+        "niche",
+        "status",
+        "resultsCount",
+        "noWebsiteCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "A local business prospect saved to the user's CRM pipeline.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "campaignId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "placeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "websiteUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "hasWebsite": {
+          "type": "boolean"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "reviewCount": {
+          "type": "number"
+        },
+        "businessStatus": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "googleMapsUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "openingHours": {
+          "type": "array"
+        },
+        "outreachStatus": {
+          "type": "string",
+          "enum": ["new", "contacted", "proposal_sent", "site_built", "closed"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "generatedSiteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "placeId",
+        "name",
+        "category",
+        "address",
+        "hasWebsite",
+        "outreachStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GeneratedSite": {
+      "title": "GeneratedSite",
+      "description": "A complete AI-structured premium website generated for a local business.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "placeId": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "businessName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "niche": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "themePreset": {
+          "type": "string",
+          "enum": ["atelier", "obsidian", "clinical", "industrial"]
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "businessName",
+        "niche",
+        "themePreset",
+        "published",
+        "content",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/searches/{searchId}": {
+      "schema": { "$ref": "#/entities/SearchCampaign" },
+      "description": "User-owned Google Maps extraction campaigns and checkpoint history."
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "User-owned saved business leads and CRM outreach states."
+    },
+    "/sites/{siteId}": {
+      "schema": { "$ref": "#/entities/GeneratedSite" },
+      "description": "AI-generated websites linked to leads, optionally shareable via public preview link."
+    }
+  }
+}
